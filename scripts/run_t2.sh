@@ -35,7 +35,7 @@ for SIZE_CLASS in ${SIZES:-small medium large}; do
   esac
 
   echo ""
-  echo "── ${SIZE_CLASS} (${FILE})  ack-timeout=${ACK_TIMEOUT}s ──"
+  echo "── ${SIZE_CLASS} (${FILE})  ack-timeout=$((ACK_TIMEOUT * ${TIMEOUT_SCALE:-1}))s ──"
 
   for i in $(seq 1 "${TRIALS}"); do
     python3 sender/quic_sender.py \
@@ -48,7 +48,7 @@ for SIZE_CLASS in ${SIZES:-small medium large}; do
       --loss-level "${LOSS}" \
       --ca certs/ca.crt \
       --scratch data/scratch \
-      --ack-timeout "${ACK_TIMEOUT}" \
+      --ack-timeout "$((ACK_TIMEOUT * ${TIMEOUT_SCALE:-1}))" \
       --log-dir logs
     sleep "${DELAY}"
   done

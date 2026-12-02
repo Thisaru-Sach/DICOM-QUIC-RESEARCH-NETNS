@@ -38,7 +38,7 @@ for SIZE_CLASS in ${SIZES:-small medium large}; do
   esac
 
   echo ""
-  echo "── ${SIZE_CLASS} (${FILE})  timeout=${TIMEOUT}s ──"
+  echo "── ${SIZE_CLASS} (${FILE})  timeout=$((TIMEOUT * ${TIMEOUT_SCALE:-1}))s ──"
 
   for i in $(seq 1 "${TRIALS}"); do
     python3 sender/tcp_sender.py \
@@ -48,7 +48,7 @@ for SIZE_CLASS in ${SIZES:-small medium large}; do
       --size-class "${SIZE_CLASS}" \
       --trial "${i}" \
       --loss-level "${LOSS}" \
-      --timeout "${TIMEOUT}" \
+      --timeout "$((TIMEOUT * ${TIMEOUT_SCALE:-1}))" \
       --log-dir logs
     sleep "${DELAY}"
   done
