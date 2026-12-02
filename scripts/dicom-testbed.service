@@ -1,0 +1,18 @@
+[Unit]
+Description=DICOM-QUIC research testbed (network namespaces sender and receiver)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Remove any half-built or manually created testbed first ("-" = ignore failure), then build it.
+ExecStartPre=-/usr/local/sbin/dicom-testbed down
+ExecStart=/usr/local/sbin/dicom-testbed up
+ExecStop=/usr/local/sbin/dicom-testbed down
+TimeoutStartSec=30
+TimeoutStopSec=30
+# No sandboxing options on purpose (ProtectHome, ProtectSystem, PrivateTmp ...): they put the
+# service in its own mount namespace, and the bind mounts that "ip netns add" makes in
+# /run/netns would then be invisible to the rest of the system.
+
+[Install]
+WantedBy=multi-user.target
