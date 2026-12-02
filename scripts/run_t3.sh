@@ -39,7 +39,7 @@ echo "════════════════════════�
 
 # Start proxy
 echo "[T3] Starting MASQUE proxy on port 4435"
-python3 proxy/masque_proxy.py \
+${PROXY_CPU:+taskset -c $PROXY_CPU} python3 proxy/masque_proxy.py \
   --listen-port 4435 \
   --remote-host 10.10.0.12 \
   --remote-port 4433 \
@@ -53,7 +53,7 @@ sleep 2  # allow proxy to bind
 
 echo "[T3] Proxy running (PID ${PROXY_PID})"
 
-for SIZE_CLASS in small medium large; do
+for SIZE_CLASS in ${SIZES:-small medium large}; do
   case $SIZE_CLASS in
     small)  FILE="data/dicom/small/ct_small.dcm"   ; ACK_TIMEOUT=60  ;;
     medium) FILE="data/dicom/medium/ct_medium.dcm" ; ACK_TIMEOUT=180 ;;
@@ -72,7 +72,7 @@ for SIZE_CLASS in small medium large; do
       --tier 3 \
       --trial "${i}" \
       --loss-level "${LOSS}" \
-      --ca certs/proxy.crt \
+      --ca "${SENDER_CA:-certs/proxy.crt}" \
       --scratch data/scratch \
       --ack-timeout "${ACK_TIMEOUT}" \
       --log-dir logs

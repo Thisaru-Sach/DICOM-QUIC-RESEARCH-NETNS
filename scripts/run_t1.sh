@@ -30,7 +30,7 @@ echo "════════════════════════�
 echo " T1 TCP/TLS  |  loss=${LOSS}%  trials=${TRIALS}"
 echo "═══════════════════════════════════════════════════"
 
-for SIZE_CLASS in small medium large; do
+for SIZE_CLASS in ${SIZES:-small medium large}; do
   case $SIZE_CLASS in
     small)  FILE="data/dicom/small/ct_small.dcm"   ; TIMEOUT=60  ;;
     medium) FILE="data/dicom/medium/ct_medium.dcm" ; TIMEOUT=180 ;;
