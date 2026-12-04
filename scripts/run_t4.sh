@@ -54,7 +54,8 @@ sleep 2
 
 echo "[T4] Proxy running (PID ${PROXY_PID})"
 
-for RS_N_K in "6 4" "9 6"; do
+IFS="," read -ra RS_LIST <<< "${RS_CONFIGS:-6 4,9 6}"
+for RS_N_K in "${RS_LIST[@]}"; do
   RS_N=$(echo $RS_N_K | cut -d' ' -f1)
   RS_K=$(echo $RS_N_K | cut -d' ' -f2)
 

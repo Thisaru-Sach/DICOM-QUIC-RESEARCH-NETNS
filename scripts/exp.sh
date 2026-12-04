@@ -21,11 +21,11 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 TIER=${1:-}; COND=${2:-}
 if ! [[ "$TIER" =~ ^[1-4]$ ]] || [ -z "$COND" ]; then sed -n '2,10p' "$0"; exit 1; fi
 shift 2
-TRIALS=30; SIZES="small medium large"; DELAY=2; OUT=smoke; PLAN=0; SCALE=1
+TRIALS=30; SIZES="small medium large"; DELAY=2; OUT=smoke; PLAN=0; SCALE=1; RSCFG="6 4,9 6"
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan) PLAN=1; shift; continue;;
-    --trials|--sizes|--delay|--out|--timeout-scale) [ $# -ge 2 ] || die "missing value for $1";;
+    --trials|--sizes|--delay|--out|--timeout-scale|--rs-configs) [ $# -ge 2 ] || die "missing value for $1";;
   esac
   case "$1" in
     --trials) TRIALS=$2;;
@@ -33,6 +33,7 @@ while [ $# -gt 0 ]; do
     --delay)  DELAY=$2;;
     --out)    OUT=$2;;
     --timeout-scale) SCALE=$2;;
+    --rs-configs) RSCFG=$2;;
     *) die "Unknown option: $1";;
   esac
   shift 2
@@ -43,6 +44,9 @@ done
 [[ "$SCALE" =~ ^[1-9][0-9]*$ ]] || die "--timeout-scale must be a positive integer"
 for s in $SIZES; do case "$s" in small|medium|large) ;; *) die "bad size class: $s";; esac; done
 [ -n "$SIZES" ] || die "--sizes is empty"
+[[ "$RSCFG" =~ ^[0-9]+\ [0-9]+(,[0-9]+\ [0-9]+)*$ ]] || die "--rs-configs must look like '6 4,9 6' (n k pairs, comma-separated)"
+IFS=, read -ra _RSL <<< "$RSCFG"
+for _c in "${_RSL[@]}"; do read -r _n _k <<< "$_c"; { [ "$_k" -ge 1 ] && [ "$_k" -le "$_n" ] && [ "$_n" -le 256 ]; } || die "bad RS config '$_c' (need 1 <= k <= n <= 256)"; done
 
 [ "$(id -u)" -eq 0 ] || die "Run with sudo"
 RUN_USER=${SUDO_USER:-}
@@ -59,7 +63,8 @@ LOSS_LABEL=${LOSS_RAW%%.*}; LOSS_LABEL=${LOSS_LABEL:-0}
 
 if [ "$TIER" = 1 ]; then RECV=tcp_receiver.py;  PORT=9000; SSF=-ltn; CSVN=tcp_results.csv
 else                     RECV=quic_receiver.py; PORT=4433; SSF=-lun; CSVN=quic_results.csv; fi
-NSZ=$(wc -w <<< "$SIZES"); MULT=1; [ "$TIER" = 4 ] && MULT=2
+NSZ=$(wc -w <<< "$SIZES"); MULT=1; RS_FIELD=NA
+if [ "$TIER" = 4 ]; then MULT=$(tr ',' '\n' <<< "$RSCFG" | wc -l); RS_FIELD=${RSCFG//,/;}; fi
 EXPECTED=$((TRIALS * NSZ * MULT))
 CSVF="$ROOT/results/$OUT/$CSVN"
 
@@ -72,7 +77,7 @@ AVAIL=$(df --output=avail -B1 "$ROOT" | tail -n1 | tr -d ' ')
 [ $((NEED + 5 * 1024 * 1024 * 1024)) -le "$AVAIL" ] || die "not enough free disk: need about $((NEED / 1048576)) MiB plus 5 GiB headroom"
 
 echo "Plan: T$TIER  condition=$COND  netem=[$PARAMS]  loss_label=$LOSS_LABEL"
-echo "      trials=$TRIALS  sizes=[$SIZES]  delay=${DELAY}s  expected_rows=$EXPECTED  timeout_scale=$SCALE"
+echo "      trials=$TRIALS  sizes=[$SIZES]  delay=${DELAY}s  expected_rows=$EXPECTED  timeout_scale=$SCALE  rs_configs=[$RS_FIELD]"
 echo "      results -> results/$OUT/$CSVN   CPUs sender/receiver/proxy = $CPU_S/$CPU_R/$CPU_P"
 echo "      disk: need ~$((NEED / 1048576)) MiB during the run, $((AVAIL / 1048576)) MiB free"
 [ "$PLAN" = 1 ] && exit 0
@@ -100,9 +105,9 @@ q() { local s=${1//\"/\"\"}; printf '"%s"' "$s"; }
 write_manifest() {
   local f="$ROOT/results/$OUT/run_manifest.csv" line="" v
   if [ ! -s "$f" ]; then
-    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale' > "$f"
+    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs' > "$f"
   fi
-  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE")
+  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD")
   for v in "${F[@]}"; do line+="$(q "$v"),"; done
   echo "${line%,}" >> "$f"
 }
@@ -168,7 +173,7 @@ done
 ROWS_BEFORE=$(wc -l < "$CSVF" 2>/dev/null || echo 0)
 echo "[exp] T$TIER  condition=$COND  loss_label=$LOSS_LABEL  trials=$TRIALS  sizes=[$SIZES]"
 bash "$ROOT/scripts/nsrun.sh" sender -- env LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
-  SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt \
+  SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" \
   bash "$ROOT/scripts/run_t${TIER}.sh" 2>&1 | tee "logs/exp_${TS}_t${TIER}_${COND}.log"
 RC=${PIPESTATUS[0]}
 exit "$RC"

@@ -57,8 +57,8 @@ def encode(file_path: str, n: int, k: int, output_dir: str) -> list[str]:
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    if not (1 <= k < n <= 256):
-        raise ValueError(f"RS parameters must satisfy 1 <= k < n <= 256, got RS({n},{k})")
+    if not (1 <= k <= n <= 256):
+        raise ValueError(f"RS parameters must satisfy 1 <= k <= n <= 256, got RS({n},{k})")
 
     print(f"[ENCODE] File     : {file_path} ({file_path.stat().st_size:,} bytes)")
     print(f"[ENCODE] RS config: RS({n},{k}) — any {k} of {n} fragments reconstruct")
