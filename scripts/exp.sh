@@ -21,11 +21,11 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 TIER=${1:-}; COND=${2:-}
 if ! [[ "$TIER" =~ ^[1-4]$ ]] || [ -z "$COND" ]; then sed -n '2,10p' "$0"; exit 1; fi
 shift 2
-TRIALS=30; SIZES="small medium large"; DELAY=2; OUT=smoke; PLAN=0; SCALE=1; RSCFG="6 4,9 6"
+TRIALS=30; SIZES="small medium large"; DELAY=2; OUT=smoke; PLAN=0; SCALE=1; RSCFG="6 4,9 6"; BO_ON=0; BO_SECS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan) PLAN=1; shift; continue;;
-    --trials|--sizes|--delay|--out|--timeout-scale|--rs-configs) [ $# -ge 2 ] || die "missing value for $1";;
+    --trials|--sizes|--delay|--out|--timeout-scale|--rs-configs|--blackout) [ $# -ge 2 ] || die "missing value for $1";;
   esac
   case "$1" in
     --trials) TRIALS=$2;;
@@ -34,6 +34,7 @@ while [ $# -gt 0 ]; do
     --out)    OUT=$2;;
     --timeout-scale) SCALE=$2;;
     --rs-configs) RSCFG=$2;;
+    --blackout) BO_SECS=$2; BO_ON=1;;
     *) die "Unknown option: $1";;
   esac
   shift 2
@@ -48,6 +49,11 @@ for s in $SIZES; do case "$s" in small|medium|large) ;; *) die "bad size class: 
 IFS=, read -ra _RSL <<< "$RSCFG"
 for _c in "${_RSL[@]}"; do read -r _n _k <<< "$_c"; { [ "$_k" -ge 1 ] && [ "$_k" -le "$_n" ] && [ "$_n" -le 256 ]; } || die "bad RS config '$_c' (need 1 <= k <= n <= 256)"; done
 
+if [ "$BO_ON" = 1 ]; then
+  [[ "$BO_SECS" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v x="$BO_SECS" 'BEGIN{exit !(x>0)}' || die "--blackout must be a positive number of seconds"
+  [ "$(wc -w <<< "$SIZES")" = 1 ] || die "--blackout needs exactly one size class in --sizes"
+  if [ "$TIER" = 4 ] && [ "${#_RSL[@]}" != 1 ]; then die "--blackout with T4 needs exactly one RS config in --rs-configs"; fi
+fi
 [ "$(id -u)" -eq 0 ] || die "Run with sudo"
 RUN_USER=${SUDO_USER:-}
 { [ -n "$RUN_USER" ] && [ "$RUN_USER" != root ]; } || die "Run through sudo from your normal user, so files stay yours"
@@ -66,6 +72,13 @@ else                     RECV=quic_receiver.py; PORT=4433; SSF=-lun; CSVN=quic_r
 NSZ=$(wc -w <<< "$SIZES"); MULT=1; RS_FIELD=NA
 if [ "$TIER" = 4 ]; then MULT=$(tr ',' '\n' <<< "$RSCFG" | wc -l); RS_FIELD=${RSCFG//,/;}; fi
 EXPECTED=$((TRIALS * NSZ * MULT))
+BO_S_FIELD=NA; BO_BYTES=NA; BO_LOG=NA; BO_FIRED=NA
+if [ "$BO_ON" = 1 ]; then
+  BO_S_FIELD=$BO_SECS
+  read -r _bs <<< "$SIZES"; _bf="data/dicom/$_bs/ct_$_bs.dcm"; [ -f "$_bf" ] || die "missing test file $_bf"
+  BO_BYTES=$(stat -c %s "$_bf")
+  if [ "$TIER" = 4 ]; then read -r _bn _bk <<< "${_RSL[0]}"; BO_BYTES=$((BO_BYTES * _bn / _bk)); fi
+fi
 CSVF="$ROOT/results/$OUT/$CSVN"
 
 NEED=0
@@ -78,6 +91,10 @@ AVAIL=$(df --output=avail -B1 "$ROOT" | tail -n1 | tr -d ' ')
 
 echo "Plan: T$TIER  condition=$COND  netem=[$PARAMS]  loss_label=$LOSS_LABEL"
 echo "      trials=$TRIALS  sizes=[$SIZES]  delay=${DELAY}s  expected_rows=$EXPECTED  timeout_scale=$SCALE  rs_configs=[$RS_FIELD]"
+if [ "$BO_ON" = 1 ]; then
+  echo "      blackout: ${BO_SECS}s once per trial at 30% of ${BO_BYTES} bytes (veth-s TX)"
+  if [ "$SCALE" = 1 ]; then echo "      note: --timeout-scale is 1, so the ${BO_SECS}s blackout eats into the base ack timeout of every trial"; fi
+fi
 echo "      results -> results/$OUT/$CSVN   CPUs sender/receiver/proxy = $CPU_S/$CPU_R/$CPU_P"
 echo "      disk: need ~$((NEED / 1048576)) MiB during the run, $((AVAIL / 1048576)) MiB free"
 [ "$PLAN" = 1 ] && exit 0
@@ -90,6 +107,12 @@ for f in certs/ca.crt certs/receiver.crt certs/receiver.key certs/proxy.crt cert
   [ -f "$f" ] || die "missing $f (run scripts/gen_certs.sh)"
 done
 [ -x "$PY" ] || die "venv python not found at $PY"
+if [ "$BO_ON" = 1 ]; then
+  [ -f scripts/blackout.sh ] && [ -f scripts/blackout_watch.py ] || die "blackout scripts missing in scripts/"
+  for ns in "$NS_S" "$NS_R"; do
+    if ip netns exec "$ns" nft list table netdev blackout > /dev/null 2>&1; then die "stale blackout rules in $ns (run: sudo bash scripts/blackout.sh stop)"; fi
+  done
+fi
 AQ=$(as_user "$PY" -c 'import aioquic,os;print(os.path.dirname(aioquic.__file__))') || die "cannot import aioquic"
 if grep -qE 'ACK_FRAME_CAPACITY *= *1024' "$AQ/quic/connection.py" && grep -q 'max_ranges' "$AQ/quic/packet.py"; then
   AQ_PATCH=ok
@@ -105,9 +128,9 @@ q() { local s=${1//\"/\"\"}; printf '"%s"' "$s"; }
 write_manifest() {
   local f="$ROOT/results/$OUT/run_manifest.csv" line="" v
   if [ ! -s "$f" ]; then
-    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs' > "$f"
+    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log' > "$f"
   fi
-  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD")
+  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG")
   for v in "${F[@]}"; do line+="$(q "$v"),"; done
   echo "${line%,}" >> "$f"
 }
@@ -117,6 +140,12 @@ cleanup() {
   CLEANED=1
   [ "$STARTED" = 1 ] || return
   set +e
+  if [ -n "${WATCH_PID:-}" ]; then kill "$WATCH_PID" 2>/dev/null; wait "$WATCH_PID" 2>/dev/null; fi
+  if [ "$BO_ON" = 1 ]; then
+    bash "$ROOT/scripts/blackout.sh" stop > /dev/null 2>&1
+    if [ -f "$BO_LOG" ]; then BO_FIRED=$(( $(wc -l < "$BO_LOG") - 1 )); else BO_FIRED=0; fi
+    echo "[exp] blackout fired $BO_FIRED/$TRIALS times (log: $BO_LOG)"
+  fi
   END_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   NETEM_S=$(ip netns exec "$NS_S" tc qdisc show dev "$IF_S" 2>/dev/null | head -n1)
   NETEM_R=$(ip netns exec "$NS_R" tc qdisc show dev "$IF_R" 2>/dev/null | head -n1)
@@ -171,6 +200,14 @@ done
 [ "$PINNED" = 1 ] || die "receiver is not pinned to CPU $CPU_R"
 
 ROWS_BEFORE=$(wc -l < "$CSVF" 2>/dev/null || echo 0)
+if [ "$BO_ON" = 1 ]; then
+  BO_LOG="results/$OUT/blackout_${TS}_t${TIER}_${COND}.csv"
+  taskset -c 0 python3 "$ROOT/scripts/blackout_watch.py" --bytes "$BO_BYTES" --secs "$BO_SECS" --log "$BO_LOG" > "logs/exp_${TS}_blackout_watch.out" 2>&1 &
+  WATCH_PID=$!
+  sleep 1
+  kill -0 "$WATCH_PID" 2>/dev/null || { cat "logs/exp_${TS}_blackout_watch.out"; die "blackout watcher failed to start"; }
+  echo "[exp] blackout watcher pid=$WATCH_PID  ${BO_SECS}s at 30% of ${BO_BYTES} bytes"
+fi
 echo "[exp] T$TIER  condition=$COND  loss_label=$LOSS_LABEL  trials=$TRIALS  sizes=[$SIZES]"
 bash "$ROOT/scripts/nsrun.sh" sender -- env LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
   SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" \
