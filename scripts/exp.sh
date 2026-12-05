@@ -72,7 +72,7 @@ else                     RECV=quic_receiver.py; PORT=4433; SSF=-lun; CSVN=quic_r
 NSZ=$(wc -w <<< "$SIZES"); MULT=1; RS_FIELD=NA
 if [ "$TIER" = 4 ]; then MULT=$(tr ',' '\n' <<< "$RSCFG" | wc -l); RS_FIELD=${RSCFG//,/;}; fi
 EXPECTED=$((TRIALS * NSZ * MULT))
-BO_S_FIELD=NA; BO_BYTES=NA; BO_LOG=NA; BO_FIRED=NA
+BO_S_FIELD=NA; BO_BYTES=NA; BO_LOG=NA; BO_FIRED=NA; BO_CAP=NA
 if [ "$BO_ON" = 1 ]; then
   BO_S_FIELD=$BO_SECS
   read -r _bs <<< "$SIZES"; _bf="data/dicom/$_bs/ct_$_bs.dcm"; [ -f "$_bf" ] || die "missing test file $_bf"
@@ -128,9 +128,9 @@ q() { local s=${1//\"/\"\"}; printf '"%s"' "$s"; }
 write_manifest() {
   local f="$ROOT/results/$OUT/run_manifest.csv" line="" v
   if [ ! -s "$f" ]; then
-    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log' > "$f"
+    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log,capture_file' > "$f"
   fi
-  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG")
+  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG" "$BO_CAP")
   for v in "${F[@]}"; do line+="$(q "$v"),"; done
   echo "${line%,}" >> "$f"
 }
@@ -141,6 +141,7 @@ cleanup() {
   [ "$STARTED" = 1 ] || return
   set +e
   if [ -n "${WATCH_PID:-}" ]; then kill "$WATCH_PID" 2>/dev/null; wait "$WATCH_PID" 2>/dev/null; fi
+  if [ -n "${CAP_PID:-}" ]; then sleep 1; kill "$CAP_PID" 2>/dev/null; wait "$CAP_PID" 2>/dev/null; fi
   if [ "$BO_ON" = 1 ]; then
     bash "$ROOT/scripts/blackout.sh" stop > /dev/null 2>&1
     if [ -f "$BO_LOG" ]; then BO_FIRED=$(( $(wc -l < "$BO_LOG") - 1 )); else BO_FIRED=0; fi
@@ -207,6 +208,12 @@ if [ "$BO_ON" = 1 ]; then
   sleep 1
   kill -0 "$WATCH_PID" 2>/dev/null || { cat "logs/exp_${TS}_blackout_watch.out"; die "blackout watcher failed to start"; }
   echo "[exp] blackout watcher pid=$WATCH_PID  ${BO_SECS}s at 30% of ${BO_BYTES} bytes"
+  BO_CAP="results/$OUT/blackout_${TS}_t${TIER}_${COND}.pcap"
+  taskset -c 0 ip netns exec "$NS_R" tcpdump -i "$IF_R" -n -s 128 -U -Z root -w "$ROOT/$BO_CAP" > "logs/exp_${TS}_tcpdump.out" 2>&1 &
+  CAP_PID=$!
+  sleep 1
+  kill -0 "$CAP_PID" 2>/dev/null || { cat "logs/exp_${TS}_tcpdump.out"; die "tcpdump failed to start"; }
+  echo "[exp] capture pid=$CAP_PID -> $BO_CAP"
 fi
 echo "[exp] T$TIER  condition=$COND  loss_label=$LOSS_LABEL  trials=$TRIALS  sizes=[$SIZES]"
 bash "$ROOT/scripts/nsrun.sh" sender -- env LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
