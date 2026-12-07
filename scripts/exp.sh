@@ -21,11 +21,11 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 TIER=${1:-}; COND=${2:-}
 if ! [[ "$TIER" =~ ^[1-4]$ ]] || [ -z "$COND" ]; then sed -n '2,10p' "$0"; exit 1; fi
 shift 2
-TRIALS=30; SIZES="small medium large"; DELAY=2; OUT=smoke; PLAN=0; SCALE=1; RSCFG="6 4,9 6"; BO_ON=0; BO_SECS=0
+TRIALS=30; SIZES="small medium large"; DELAY=2; OUT=smoke; PLAN=0; SCALE=1; RSCFG="6 4,9 6"; BO_ON=0; BO_SECS=0; WIN_LOSS=0; WIN_SECS=10
 while [ $# -gt 0 ]; do
   case "$1" in
     --plan) PLAN=1; shift; continue;;
-    --trials|--sizes|--delay|--out|--timeout-scale|--rs-configs|--blackout) [ $# -ge 2 ] || die "missing value for $1";;
+    --trials|--sizes|--delay|--out|--timeout-scale|--rs-configs|--blackout|--loss-window|--window-secs) [ $# -ge 2 ] || die "missing value for $1";;
   esac
   case "$1" in
     --trials) TRIALS=$2;;
@@ -35,6 +35,8 @@ while [ $# -gt 0 ]; do
     --timeout-scale) SCALE=$2;;
     --rs-configs) RSCFG=$2;;
     --blackout) BO_SECS=$2; BO_ON=1;;
+    --loss-window) WIN_LOSS=$2; BO_ON=1;;
+    --window-secs) WIN_SECS=$2;;
     *) die "Unknown option: $1";;
   esac
   shift 2
@@ -50,7 +52,12 @@ IFS=, read -ra _RSL <<< "$RSCFG"
 for _c in "${_RSL[@]}"; do read -r _n _k <<< "$_c"; { [ "$_k" -ge 1 ] && [ "$_k" -le "$_n" ] && [ "$_n" -le 256 ]; } || die "bad RS config '$_c' (need 1 <= k <= n <= 256)"; done
 
 if [ "$BO_ON" = 1 ]; then
-  [[ "$BO_SECS" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v x="$BO_SECS" 'BEGIN{exit !(x>0)}' || die "--blackout must be a positive number of seconds"
+  if [ "$WIN_LOSS" != 0 ]; then
+    [ "$BO_SECS" = 0 ] || die "use either --blackout or --loss-window, not both"
+    [[ "$WIN_LOSS" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v x="$WIN_LOSS" 'BEGIN{exit !(x>0 && x<100)}' || die "--loss-window must be a loss percentage between 0 and 100"
+    BO_SECS=$WIN_SECS
+  fi
+  [[ "$BO_SECS" =~ ^[0-9]+([.][0-9]+)?$ ]] && awk -v x="$BO_SECS" 'BEGIN{exit !(x>0)}' || die "--blackout (or --window-secs) must be a positive number of seconds"
   [ "$(wc -w <<< "$SIZES")" = 1 ] || die "--blackout needs exactly one size class in --sizes"
   if [ "$TIER" = 4 ] && [ "${#_RSL[@]}" != 1 ]; then die "--blackout with T4 needs exactly one RS config in --rs-configs"; fi
 fi
@@ -72,6 +79,7 @@ else                     RECV=quic_receiver.py; PORT=4433; SSF=-lun; CSVN=quic_r
 NSZ=$(wc -w <<< "$SIZES"); MULT=1; RS_FIELD=NA
 if [ "$TIER" = 4 ]; then MULT=$(tr ',' '\n' <<< "$RSCFG" | wc -l); RS_FIELD=${RSCFG//,/;}; fi
 EXPECTED=$((TRIALS * NSZ * MULT))
+WIN_FIELD=NA; if [ "$WIN_LOSS" != 0 ]; then WIN_FIELD=$WIN_LOSS; fi
 BO_S_FIELD=NA; BO_BYTES=NA; BO_LOG=NA; BO_FIRED=NA; BO_CAP=NA; PS_FILE=NA; MP_FILE=NA
 if [ "$BO_ON" = 1 ]; then
   BO_S_FIELD=$BO_SECS
@@ -92,7 +100,11 @@ AVAIL=$(df --output=avail -B1 "$ROOT" | tail -n1 | tr -d ' ')
 echo "Plan: T$TIER  condition=$COND  netem=[$PARAMS]  loss_label=$LOSS_LABEL"
 echo "      trials=$TRIALS  sizes=[$SIZES]  delay=${DELAY}s  expected_rows=$EXPECTED  timeout_scale=$SCALE  rs_configs=[$RS_FIELD]"
 if [ "$BO_ON" = 1 ]; then
-  echo "      blackout: ${BO_SECS}s once per trial at 30% of ${BO_BYTES} bytes (veth-s TX)"
+  if [ "$WIN_LOSS" != 0 ]; then
+    echo "      loss window: ${WIN_LOSS}% (burst 3, both directions) for ${BO_SECS}s once per trial at 30% of ${BO_BYTES} bytes (veth-s TX), background=$COND"
+  else
+    echo "      blackout: ${BO_SECS}s once per trial at 30% of ${BO_BYTES} bytes (veth-s TX)"
+  fi
   if [ "$SCALE" = 1 ]; then echo "      note: --timeout-scale is 1, so the ${BO_SECS}s blackout eats into the base ack timeout of every trial"; fi
 fi
 echo "      results -> results/$OUT/$CSVN   CPUs sender/receiver/proxy = $CPU_S/$CPU_R/$CPU_P"
@@ -128,9 +140,9 @@ q() { local s=${1//\"/\"\"}; printf '"%s"' "$s"; }
 write_manifest() {
   local f="$ROOT/results/$OUT/run_manifest.csv" line="" v
   if [ ! -s "$f" ]; then
-    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log,capture_file,pidstat_file,mpstat_file' > "$f"
+    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log,capture_file,pidstat_file,mpstat_file,window_loss' > "$f"
   fi
-  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG" "$BO_CAP" "$PS_FILE" "$MP_FILE")
+  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG" "$BO_CAP" "$PS_FILE" "$MP_FILE" "$WIN_FIELD")
   for v in "${F[@]}"; do line+="$(q "$v"),"; done
   echo "${line%,}" >> "$f"
 }
@@ -204,7 +216,8 @@ done
 ROWS_BEFORE=$(wc -l < "$CSVF" 2>/dev/null || echo 0)
 if [ "$BO_ON" = 1 ]; then
   BO_LOG="results/$OUT/blackout_${TS}_t${TIER}_${COND}.csv"
-  taskset -c 0 python3 "$ROOT/scripts/blackout_watch.py" --bytes "$BO_BYTES" --secs "$BO_SECS" --log "$BO_LOG" > "logs/exp_${TS}_blackout_watch.out" 2>&1 &
+  WIN_ARGS=(); if [ "$WIN_LOSS" != 0 ]; then WIN_ARGS=(--window-loss "$WIN_LOSS" --window-restore "$COND"); fi
+  taskset -c 0 python3 "$ROOT/scripts/blackout_watch.py" --bytes "$BO_BYTES" --secs "$BO_SECS" --log "$BO_LOG" ${WIN_ARGS[@]+"${WIN_ARGS[@]}"} > "logs/exp_${TS}_blackout_watch.out" 2>&1 &
   WATCH_PID=$!
   sleep 1
   kill -0 "$WATCH_PID" 2>/dev/null || { cat "logs/exp_${TS}_blackout_watch.out"; die "blackout watcher failed to start"; }

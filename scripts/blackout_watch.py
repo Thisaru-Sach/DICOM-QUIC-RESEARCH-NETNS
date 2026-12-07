@@ -13,8 +13,10 @@ import argparse, collections, csv, datetime, json, os, signal, subprocess, sys, 
 NS_S, IF_S = "sender", "veth-s"
 NS_R, IF_R = "receiver", "veth-r"
 BLACKOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blackout.sh")
+NETEM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "netem.sh")
+WIN = {"on": False, "loss": 0.0, "burst": 3.0, "restore": "clean", "trial": 0}
 FIELDS = ["trial", "utc_trigger", "tx_at_trigger", "utc_bo_start", "utc_bo_end", "secs",
-          "utc_first_tx", "resume_tx_s", "utc_first_rx", "resume_rx_s", "status"]
+          "utc_first_tx", "resume_tx_s", "utc_first_rx", "resume_rx_s", "status", "mode", "seeds"]
 
 
 def utc():
@@ -33,13 +35,24 @@ def counters(ns, ifc):
 
 
 def bo(cmd):
-    r = subprocess.run(["bash", BLACKOUT, cmd], capture_output=True, text=True)
+    if WIN["on"]:
+        env = dict(os.environ, SEED_S=str(1001 + WIN["trial"]), SEED_R=str(2002 + WIN["trial"]))
+        args = (["custom", f"loss={WIN['loss']}", f"burst={WIN['burst']}"] if cmd == "start"
+                else ["apply", WIN["restore"]])
+        r = subprocess.run(["bash", NETEM] + args, capture_output=True, text=True, env=env)
+        name = "netem.sh " + " ".join(args)
+    else:
+        r = subprocess.run(["bash", BLACKOUT, cmd], capture_output=True, text=True)
+        name = f"blackout.sh {cmd}"
     if r.returncode != 0:
-        raise RuntimeError(f"blackout.sh {cmd} failed: {r.stderr.strip()}")
+        raise RuntimeError(f"{name} failed: {r.stderr.strip()}")
 
 
 def fire(a, trial, tx_trig, w, logf):
-    row = {"trial": trial, "utc_trigger": utc(), "tx_at_trigger": tx_trig, "secs": a.secs}
+    WIN["trial"] = trial
+    row = {"trial": trial, "utc_trigger": utc(), "tx_at_trigger": tx_trig, "secs": a.secs,
+           "mode": (f"window loss={WIN['loss']} burst={WIN['burst']} restore={WIN['restore']}" if WIN["on"] else "blackout"),
+           "seeds": (f"{1001 + trial}/{2002 + trial}" if WIN["on"] else "")}
     try:
         bo("start")
         row["utc_bo_start"] = utc()
@@ -82,7 +95,14 @@ def main():
     ap.add_argument("--idle-bytes", type=int, default=50000)
     ap.add_argument("--resume-bytes", type=int, default=10000)
     ap.add_argument("--resume-timeout", type=float, default=120.0)
+    ap.add_argument("--window-loss", type=float, default=0.0, help="if set: apply this long-run loss %% (both directions) for --secs instead of a blackout")
+    ap.add_argument("--window-burst", type=float, default=3.0)
+    ap.add_argument("--window-restore", default="clean", help="netem.sh condition restored after the window")
     a = ap.parse_args()
+    if a.window_loss:
+        if not 0 < a.window_loss < 100:
+            sys.exit("--window-loss must be between 0 and 100")
+        WIN.update(on=True, loss=a.window_loss, burst=a.window_burst, restore=a.window_restore)
     if os.geteuid() != 0:
         sys.exit("Run with sudo")
     if not 0 < a.frac < 1:
