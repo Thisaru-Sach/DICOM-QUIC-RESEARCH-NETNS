@@ -56,15 +56,17 @@ def fire(a, trial, tx_trig, w, logf):
     try:
         bo("start")
         row["utc_bo_start"] = utc()
+        print(f"[watch] trial {trial}: {row['mode']} started", flush=True)
         time.sleep(a.secs)
     finally:
         bo("stop")
     t_end = time.monotonic()
     row["utc_bo_end"] = utc()
+    print(f"[watch] trial {trial}: {row['mode']} ended", flush=True)
     tx0, _ = counters(NS_S, IF_S)
     _, rx0 = counters(NS_R, IF_R)
     got_tx = got_rx = False
-    while not (got_tx and got_rx) and time.monotonic() - t_end < a.resume_timeout:
+    while not WIN["on"] and not (got_tx and got_rx) and time.monotonic() - t_end < a.resume_timeout:
         time.sleep(a.poll)
         tx, _ = counters(NS_S, IF_S)
         _, rx = counters(NS_R, IF_R)
@@ -77,7 +79,7 @@ def fire(a, trial, tx_trig, w, logf):
             got_rx = True
             row["utc_first_rx"] = utc()
             row["resume_rx_s"] = round(t - t_end, 3)
-    row["status"] = "ok" if (got_tx and got_rx) else "no_resume"
+    row["status"] = "ok" if (got_tx and got_rx) else ("window_done" if WIN["on"] else "no_resume")
     w.writerow(row)
     logf.flush()
     print(f"[watch] trial {trial}: {row['status']}  resume_tx={row.get('resume_tx_s', '-')}s  "

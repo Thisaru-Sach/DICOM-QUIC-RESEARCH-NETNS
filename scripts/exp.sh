@@ -80,7 +80,7 @@ NSZ=$(wc -w <<< "$SIZES"); MULT=1; RS_FIELD=NA
 if [ "$TIER" = 4 ]; then MULT=$(tr ',' '\n' <<< "$RSCFG" | wc -l); RS_FIELD=${RSCFG//,/;}; fi
 EXPECTED=$((TRIALS * NSZ * MULT))
 WIN_FIELD=NA; if [ "$WIN_LOSS" != 0 ]; then WIN_FIELD=$WIN_LOSS; fi
-BO_S_FIELD=NA; BO_BYTES=NA; BO_LOG=NA; BO_FIRED=NA; BO_CAP=NA; PS_FILE=NA; MP_FILE=NA
+BO_S_FIELD=NA; BO_BYTES=NA; BO_LOG=NA; BO_FIRED=NA; BO_CAP=NA; PS_FILE=NA; MP_FILE=NA; TL_FILE=NA; TL_OK=NA
 if [ "$BO_ON" = 1 ]; then
   BO_S_FIELD=$BO_SECS
   read -r _bs <<< "$SIZES"; _bf="data/dicom/$_bs/ct_$_bs.dcm"; [ -f "$_bf" ] || die "missing test file $_bf"
@@ -140,9 +140,9 @@ q() { local s=${1//\"/\"\"}; printf '"%s"' "$s"; }
 write_manifest() {
   local f="$ROOT/results/$OUT/run_manifest.csv" line="" v
   if [ ! -s "$f" ]; then
-    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log,capture_file,pidstat_file,mpstat_file,window_loss' > "$f"
+    echo 'start_utc,end_utc,tier,condition,loss_label,netem_params,trials,sizes,delay_s,expected_rows,rows_added,rows_bad,exit_code,git_commit,git_dirty_files,cpu_sender,cpu_receiver,cpu_proxy,kernel,python,aioquic_patch,netem_sender,netem_receiver,tc_stats_sender,tc_stats_receiver,timeout_scale,rs_configs,blackout_s,blackout_bytes,blackout_fired,blackout_log,capture_file,pidstat_file,mpstat_file,window_loss,trial_log,sender_ok' > "$f"
   fi
-  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG" "$BO_CAP" "$PS_FILE" "$MP_FILE" "$WIN_FIELD")
+  local -a F=("$START_UTC" "$END_UTC" "T$TIER" "$COND" "$LOSS_LABEL" "$PARAMS" "$TRIALS" "$SIZES" "$DELAY" "$EXPECTED" "$ROWS_ADDED" "$ROWS_BAD" "$RC" "$GIT_COMMIT" "$GIT_DIRTY" "$CPU_S" "$CPU_R" "$CPU_P" "$(uname -r)" "$("$PY" --version 2>&1)" "$AQ_PATCH" "$NETEM_S" "$NETEM_R" "$TC_S" "$TC_R" "$SCALE" "$RS_FIELD" "$BO_S_FIELD" "$BO_BYTES" "$BO_FIRED" "$BO_LOG" "$BO_CAP" "$PS_FILE" "$MP_FILE" "$WIN_FIELD" "$TL_FILE" "$TL_OK")
   for v in "${F[@]}"; do line+="$(q "$v"),"; done
   echo "${line%,}" >> "$f"
 }
@@ -161,6 +161,10 @@ cleanup() {
     echo "[exp] blackout fired $BO_FIRED/$TRIALS times (log: $BO_LOG)"
   fi
   END_UTC=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  if [ "$TL_FILE" != NA ] && [ -f "$TL_FILE" ]; then
+    TL_OK=$(awk -F, 'NR>1{n++; if($8==1)k++} END{printf "%d/%d", k+0, n+0}' "$TL_FILE")
+    echo "[exp] sender-confirmed trials: $TL_OK (log: $TL_FILE)"
+  fi
   NETEM_S=$(ip netns exec "$NS_S" tc qdisc show dev "$IF_S" 2>/dev/null | head -n1)
   NETEM_R=$(ip netns exec "$NS_R" tc qdisc show dev "$IF_R" 2>/dev/null | head -n1)
   TC_S=$(ip netns exec "$NS_S" tc -s qdisc show dev "$IF_S" 2>/dev/null | tr '\n' ' ' | tr -s ' ')
@@ -214,6 +218,8 @@ done
 [ "$PINNED" = 1 ] || die "receiver is not pinned to CPU $CPU_R"
 
 ROWS_BEFORE=$(wc -l < "$CSVF" 2>/dev/null || echo 0)
+TL_FILE="results/$OUT/sender_trials_${TS}_t${TIER}_${COND}.csv"
+if [ "$BO_ON" = 1 ]; then DRAIN_S=$(awk -v s="$BO_SECS" 'BEGIN{printf "%d", s+10}'); else DRAIN_S=15; fi
 if [ "$BO_ON" = 1 ]; then
   BO_LOG="results/$OUT/blackout_${TS}_t${TIER}_${COND}.csv"
   WIN_ARGS=(); if [ "$WIN_LOSS" != 0 ]; then WIN_ARGS=(--window-loss "$WIN_LOSS" --window-restore "$COND"); fi
@@ -240,7 +246,7 @@ sleep 1
 echo "[exp] monitors: pidstat pid=$PS_PID, mpstat pid=$MP_PID"
 echo "[exp] T$TIER  condition=$COND  loss_label=$LOSS_LABEL  trials=$TRIALS  sizes=[$SIZES]"
 bash "$ROOT/scripts/nsrun.sh" sender -- env LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
-  SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" \
+  SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" TRIAL_LOG="$TL_FILE" KEEP_GOING=1 DRAIN_S="$DRAIN_S" \
   bash "$ROOT/scripts/run_t${TIER}.sh" 2>&1 | tee "logs/exp_${TS}_t${TIER}_${COND}.log"
 RC=${PIPESTATUS[0]}
 exit "$RC"

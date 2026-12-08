@@ -333,6 +333,24 @@ async def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 
+import csv as _csv, datetime as _dt, os as _os
+
+
+def record_trial(args, trial, ok, t0, t1):
+    """Append one row per attempted trial (OK or failed) to $TRIAL_LOG, if set."""
+    path = _os.environ.get("TRIAL_LOG")
+    if not path:
+        return
+    new = not _os.path.exists(path) or _os.path.getsize(path) == 0
+    fmt = lambda t: _dt.datetime.fromtimestamp(t, _dt.timezone.utc).isoformat(timespec="milliseconds")
+    with open(path, "a", newline="") as f:
+        w = _csv.writer(f)
+        if new:
+            w.writerow(["utc_start", "utc_end", "tier", "size_class", "rs_n", "rs_k", "trial", "ok", "wall_s"])
+        w.writerow([fmt(t0), fmt(t1), getattr(args, "tier", 1), args.size_class,
+                    getattr(args, "rs_n", 0), getattr(args, "rs_k", 0), trial, int(bool(ok)), round(t1 - t0, 3)])
+
+
 def main():
     ap = argparse.ArgumentParser(description="QUIC DICOM sender — T2/T4")
 
@@ -369,14 +387,18 @@ def main():
 
     successes = 0
     for i in range(args.trials):
+        t_a = time.time()
         ok = asyncio.run(run_trial(args, args.trial + i))
+        record_trial(args, args.trial + i, ok, t_a, time.time())
         if ok:
             successes += 1
         if i < args.trials - 1:
+            if not ok:
+                time.sleep(float(_os.environ.get("DRAIN_S", "0")))
             time.sleep(args.delay)
 
     log(f"[DONE] {successes}/{args.trials} succeeded")
-    sys.exit(0 if successes == args.trials else 1)
+    sys.exit(0 if (successes == args.trials or _os.environ.get("KEEP_GOING") == "1") else 1)
 
 
 if __name__ == "__main__":
