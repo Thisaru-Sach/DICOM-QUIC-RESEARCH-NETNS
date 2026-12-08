@@ -1,0 +1,63 @@
+# Thesis notes (running log; update at each milestone)
+
+Status of the numbers: everything under "Observations" comes from smoke runs and pilots with n = 1 to 3 per cell.
+It is NOT thesis data. The formal runs (>= 30 trials per cell) have not been done yet.
+
+## Method decisions (state these in the thesis)
+- Completion: a trial counts as completed when the RECEIVER recorded the file (completion=1 and sha256_match=1 in
+  tcp_results.csv / quic_results.csv). The sender-side ACK outcome is kept separately in sender_trials_*.csv.
+  In one pilot trial the receiver finished 1.5 s after the sender gave up, so the two views can disagree.
+- Timeouts: base ack timeouts are 60 / 180 / 600 s per size class; loss experiments use a scale factor
+  (--timeout-scale) so that slow trials are not recorded as failures. Scale to be fixed after the timing pilot.
+- Loss model: Gilbert-Elliott via tc netem (loss gemodel), loss only in the bad state, burst lengths 2/3/5 packets
+  for 5/10/20% long-run loss, both directions independently, fixed seeds 1001 and 2002. The old inject_loss.sh was
+  mislabeled (about 17/33/56% real loss) and its results are not comparable.
+- Loss window (proposal 5.4): 40-60% loss on both interfaces for a fixed window (burst 3), clean background first,
+  5% background later. Starts when 30% of the trial's bytes have crossed veth-s; netem seeds are 1001+trial and
+  2002+trial. The proposal gives no window length; chosen empirically with pilots.
+- Blackout (proposal 5.3/5.7): 10 s total path drop in both directions (nft ingress drop on veth-s and veth-r),
+  started at 30% transfer progress. Timing is measured from a header-only tcpdump on veth-r, not from the
+  watcher's polling (polling floor about 0.06 s).
+- For T3/T4 the sender-to-proxy leg is loopback and unimpaired; netem and blackouts hit only proxy-to-receiver.
+  transfer_only_ms is not comparable across tiers for T3/T4 (store-and-forward proxy); use latency_ms.
+- Monitoring: pidstat -C python and mpstat on CPUs 2/4/6 run for every exp.sh run (CPU-starvation check).
+
+## Deviations from the proposal (decide how to document each)
+- Namespaces + veth instead of two VirtualBox VMs (no nested virtualization on the Hyper-V host).
+- Proxy is a custom aioquic stream relay, not quiche with HTTP/3 CONNECT-UDP. Do not claim CONNECT-UDP.
+- T1 baseline is custom TLS-over-TCP with the same framing as the QUIC tiers, not DIMSE or STOW-RS.
+- Dataset is synthetic multi-frame CT-style DICOM (50 / 250 / 1024 MiB), not TCIA files (50 / 300 / 1000 MB).
+- RS notation: proposal 5.3 writes RS(4,6), RS(6,9) (k,n) while 5.4 writes RS(n,k). Pick one convention.
+- Tiers 2 and 3 are "conditional on time" in proposal 5.7; tiers 1 and 4 are the minimum comparison.
+- Proposal mentions Gilbert-Elliott "alongside uniform random loss"; uniform loss is not implemented yet.
+- Proposal says "QUIC via Connection ID migration" after a blackout; a blackout with unchanged addresses does not
+  migrate the connection. What is measured is time to resume. Ask the supervisor what is intended.
+
+## Observations (smoke / pilot, n = 1 to 3; confirm with 30 trials)
+- 10 s blackout, 50 MiB, clean link (capture-based): QUIC T2 resumed 0.479 s after the path returned (stall 10.55 s,
+  7 probe frames in the window, n=1); T4 RS(6,4) 1.781 s (stall 11.86 s, n=1); TCP T1 3.10 s and 3.17 s (stall about
+  13.2 s, n=2). TCP did not reconnect (2 SYNs for 2 trials). TCP in-window retransmits at about 0.18, 0.59, 1.44, 3.1,
+  6.37 s after blackout start, i.e. exponential backoff. One blackout is one point on a backoff sawtooth.
+- RS cannot shorten a total blackout (all fragments share one connection and the path is fully down).
+- CPU: on a clean link the 50 MiB T2 receiver reached 97% of one core and the sender 91%; latency on a clean link is
+  CPU-bound in the Python QUIC stack. Report CPU next to latency. (n=1)
+- 60% loss window, T4, 50 MiB, clean background, base 60 s timeout:
+  20 s window: 6 of 6 trials completed (RS(6,4) mean 41 s; RS(4,4) mean 36 s)
+  30 s window: 6 of 6 completed (RS(6,4) 47 s; RS(4,4) 44 s)
+  40 s window: 1 of 2 completed (RS(4,4)); RS(6,4) 0 of 1 within the sender timeout
+  50 s window: 0 of 4 within the sender timeout (RS(4,4) 0 of 4, RS(6,4) finished at 61.5 s, receiver-side only)
+  RS(6,4) showed no sign of completing from fewer than all 6 fragments: fragments share one connection and tend to
+  finish together. If this holds with more trials, parity over reliable QUIC streams adds bytes without helping
+  against a burst. Raise with the supervisor.
+- Failed trials originally left no record and stopped the run; fixed (per-trial sender log, KEEP_GOING, drain wait).
+
+## Commits so far on NETNS main
+dc19b4f RS configs selectable (k == n allowed) | 3109e80 blackout scripts | ac359c8 exp.sh --blackout |
+c835daf tcpdump capture | b058324 analyze_blackout.py | d42039b pidstat/mpstat | 4c57592 loss window |
+ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
+
+## Open questions for the supervisor
+1. Is "time to resume" an acceptable reading of Session Recovery Elasticity, given TCP did not renegotiate?
+2. Accept receiver-confirmed completion plus a deadline analysis (latency_ms <= D) for the 40-60% window experiment?
+3. Accept a scaled timeout for the loss experiments?
+4. Accept synthetic DICOM, a custom proxy and a custom TLS baseline as documented deviations?
