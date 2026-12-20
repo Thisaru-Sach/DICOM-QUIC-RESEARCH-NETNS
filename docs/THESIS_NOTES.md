@@ -61,3 +61,22 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 2. Accept receiver-confirmed completion plus a deadline analysis (latency_ms <= D) for the 40-60% window experiment?
 3. Accept a scaled timeout for the loss experiments?
 4. Accept synthetic DICOM, a custom proxy and a custom TLS baseline as documented deviations?
+
+## Timing pilot and probes (smoke runs, 50 MiB; n = 1 to 3; not thesis data)
+- 5% loss, 3 trials each, timeout scale 5, all completed: T1 median 141 s, T2 47 s, T3 49 s, T4 67 s
+  (RS(6,4) and RS(9,6) pooled). Whole-run durations 439 / 182 / 151 / 535 s (T4: six trials).
+- 10% and 20% loss at scale 5 (300 s): 0 of 3 completed in T1, T2 and T3, and 0 of 6 in T4.
+  Sender and receiver agreed (no rows on either side).
+- Shaper check from tc counters: the drop rate per direction matched the label for T2-T4
+  (about 5.0%, 9.8-10.0%, 15-21%).
+- T2 at 10%, one trial, scale 20: completed in 419 s, hash OK. T1 at 10%, one trial, scale 20: not completed,
+  sender stopped at 1114.5 s (cause not yet identified). T2 at 20%, one trial, scale 60: not completed in 3600 s.
+- T1 at 20%: two of three trials in the first run failed within seconds with "No route to host". After permanent
+  neighbour entries were set by hand, the rerun gave three ordinary timeouts. Cause (ARP probes crossing the lossy
+  link) is plausible but not confirmed. The hand-set entries are lost when the namespaces are recreated.
+- Timeout semantics differ by tier: the QUIC sender's ack timeout is a total deadline, while the TCP sender uses a
+  socket timeout, which restarts on every read (inactivity limit). One T1 trial ran 994 s against a 300 s limit.
+  Make them comparable before reporting T1 against T2-T4.
+- Consequence: at 10% a trial takes minutes (T2 419 s), at 20% bursty loss nothing completed in an hour.
+  A 30-trial design at these levels needs either very long runs, a different loss model (the proposal also mentions
+  uniform random loss), smaller files, or non-completion reported as a result. Decision pending.
