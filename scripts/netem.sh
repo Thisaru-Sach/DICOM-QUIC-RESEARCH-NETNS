@@ -6,7 +6,7 @@
 #   sudo bash scripts/netem.sh custom key=value ...
 #   sudo bash scripts/netem.sh show | clear
 # Keys: rtt(ms) jitter(ms, per direction) loss(% long-run) burst(avg pkts)
-#       rate(tc rate, e.g. 10mbit) dir(both|s2r|r2s) limit(pkts)
+#       rate(tc rate, e.g. 10mbit) dir(both|s2r|r2s) limit(pkts) model(gemodel|random)
 set -euo pipefail
 
 NS_S=sender;   IF_S=veth-s; SEED_S=${SEED_S:-1001}
@@ -17,6 +17,9 @@ declare -A PRESETS=(
   [loss5]="loss=5 burst=2"
   [loss10]="loss=10 burst=3"
   [loss20]="loss=20 burst=5"
+  [uni5]="loss=5 model=random"
+  [uni10]="loss=10 model=random"
+  [uni20]="loss=20 model=random"
   [wan50]="rtt=50 jitter=5"
   [wan50-loss5]="rtt=50 jitter=5 loss=5 burst=2"
   [lowbw]="rtt=50 rate=10mbit"
@@ -35,7 +38,7 @@ num() { [[ "$1" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "Not a number: $1"; }
 gt0() { awk -v x="$1" 'BEGIN{exit !(x>0)}'; }
 
 parse() {
-  RTT=0; JITTER=0; LOSS=0; BURST=3; RATE=""; DIR=both; LIMIT=""
+  RTT=0; JITTER=0; LOSS=0; BURST=3; RATE=""; DIR=both; LIMIT=""; MODEL=gemodel
   local kv
   for kv in "$@"; do
     case "$kv" in
@@ -46,10 +49,12 @@ parse() {
       rate=*)   RATE=${kv#*=};;
       dir=*)    DIR=${kv#*=};;
       limit=*)  LIMIT=${kv#*=};;
+      model=*)  MODEL=${kv#*=};;
       *) die "Unknown parameter: $kv";;
     esac
   done
   num "$RTT"; num "$JITTER"; num "$LOSS"; num "$BURST"
+  [ "$MODEL" = gemodel ] || [ "$MODEL" = random ] || die "model must be gemodel or random"
   awk -v l="$LOSS" 'BEGIN{exit !(l<100)}' || die "loss must be < 100"
   awk -v b="$BURST" 'BEGIN{exit !(b>=1)}' || die "burst must be >= 1"
   if gt0 "$JITTER" && ! gt0 "$RTT"; then die "jitter needs rtt > 0"; fi
@@ -70,7 +75,7 @@ build_args() {
     local P R
     read -r P R < <(awk -v l="$LOSS" -v b="$BURST" \
       'BEGIN{L=l/100; r=1/b; p=L*r/(1-L); printf "%.4f %.4f\n", p*100, r*100}')
-    ARGS+=(loss gemodel "${P}%" "${R}%" 100% 0%)
+    if [ "$MODEL" = random ]; then ARGS+=(loss random "${LOSS}%"); else ARGS+=(loss gemodel "${P}%" "${R}%" 100% 0%); fi
   fi
   if [ -n "$RATE" ]; then ARGS+=(rate "$RATE"); fi
 }
