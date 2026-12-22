@@ -116,10 +116,15 @@ def build_metadata_frame(
     return fixed + sha_bytes + struct.pack(">H", len(fname_bytes)) + fname_bytes
 
 
-def send_all_chunked(conn: ssl.SSLSocket, data: bytes) -> None:
+def send_all_chunked(conn: ssl.SSLSocket, data: bytes, deadline: float = None) -> None:
     offset = 0
     total  = len(data)
     while offset < total:
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise socket.timeout("total deadline exceeded")
+            conn.settimeout(remaining)
         end = min(offset + SEND_BUF, total)
         conn.sendall(data[offset:end])
         offset = end
@@ -146,6 +151,7 @@ def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
         raw_sock.settimeout(args.timeout)
 
         t_send_start = time.time()
+        deadline = time.monotonic() + args.timeout
 
         conn = ssl_ctx.wrap_socket(raw_sock, server_hostname=args.host)
         conn.connect((args.host, args.port))
@@ -160,9 +166,13 @@ def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
 
         conn.sendall(struct.pack(">Q", file_size))
         t_data_start = time.time()
-        send_all_chunked(conn, data)
+        send_all_chunked(conn, data, deadline)
         t_data_end = time.time()
 
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise socket.timeout("total deadline exceeded")
+        conn.settimeout(remaining)
         ack = conn.recv(1)
         t_ack = time.time()
         conn.close()
