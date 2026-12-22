@@ -85,3 +85,9 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - tcp_sender.py now enforces a total per-trial deadline across send and ACK (commit de199f7). Trials run before this used a per-operation timeout.
 - The T1 bursty-10% scale-20 trial (2026-12-19 run) ended at 1114.5 s, below its 1200 s limit, logged as TIMEOUT. Likely a kernel ETIMEDOUT (tcp_retries2=15): inferred, errno was not logged.
 - The log now separates "app deadline" from "kernel errno N". App deadline path verified with one smoke trial (60 s); the kernel path has not been observed since.
+
+## 2026-12-22: harness bug, 300 s cap on QUIC paths
+- masque_proxy.py held the outer tunnel with asyncio.sleep(300), closing it mid-transfer; the silent inner leg also hit idle_timeout=300 s.
+- T3/T4 runs from before this fix that needed more than about 300 s are invalid as protocol results (includes bursty and uni20 pilot failures). Rerun them.
+- Fix: outer tunnel waits until closed and is closed when the sender disconnects; idle_timeout raised to 14400 s in proxy, QUIC sender and QUIC receiver (T2-T4). The ACK deadline is the effective limit.
+- Check (n=1-2, smoke): T3 uni5 2/2 (29.2, 29.7 s); T3 uni20 completed in 340.6 s. T4 not yet rechecked.

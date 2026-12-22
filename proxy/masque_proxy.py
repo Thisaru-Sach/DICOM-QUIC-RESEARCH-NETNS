@@ -124,6 +124,8 @@ class InnerTunnelProtocol(QuicConnectionProtocol):
 
         elif isinstance(event, ConnectionTerminated):
             logger.info(f"[INNER] Sender disconnected — {event.reason_phrase}")
+            if self._outer is not None:
+                self._outer.close()
 
     def _enqueue(self, stream_id: int, data: bytes, end_stream: bool) -> None:
         self._pending.append((stream_id, data, end_stream))
@@ -158,7 +160,7 @@ class InnerTunnelProtocol(QuicConnectionProtocol):
                 self._outer = outer
                 logger.info("[PROXY] Outer tunnel established")
                 self._flush_pending()
-                await asyncio.sleep(300)
+                await outer.wait_closed()
         except Exception as exc:
             logger.error(f"[PROXY] Outer tunnel failed: {exc}")
             self._connecting = False
@@ -186,14 +188,14 @@ async def amain(args: argparse.Namespace) -> None:
     outer_config = QuicConfiguration(is_client=True, alpn_protocols=["dicom-quic"])
     outer_config.max_data        = 1_200 * 1024 * 1024
     outer_config.max_stream_data = 1_200 * 1024 * 1024
-    outer_config.idle_timeout    = 300.0
+    outer_config.idle_timeout    = 14400.0
     outer_config.load_verify_locations(args.receiver_ca)
 
     inner_config = QuicConfiguration(is_client=False, alpn_protocols=["dicom-quic"])
     inner_config.load_cert_chain(args.cert, args.key)
     inner_config.max_data        = 1_200 * 1024 * 1024
     inner_config.max_stream_data = 1_200 * 1024 * 1024
-    inner_config.idle_timeout    = 300.0
+    inner_config.idle_timeout    = 14400.0
     if Path(args.ca).exists():
         inner_config.load_verify_locations(args.ca)
 

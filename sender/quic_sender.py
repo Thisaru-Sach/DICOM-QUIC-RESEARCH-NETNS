@@ -288,7 +288,7 @@ async def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
     config.verify_mode = True
     config.max_data        = 1_200 * 1024 * 1024   # 1.2GB — headroom over 1GB file
     config.max_stream_data = 1_200 * 1024 * 1024
-    config.idle_timeout    = 300.0  # allow headroom for large-file processing pauses
+    config.idle_timeout    = 14400.0  # allow headroom for large-file processing pauses
 
     scratch = Path(args.scratch)
     scratch.mkdir(parents=True, exist_ok=True)

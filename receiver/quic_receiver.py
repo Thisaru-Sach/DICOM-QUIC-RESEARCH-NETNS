@@ -333,7 +333,7 @@ async def amain(args: argparse.Namespace) -> None:
         config.load_verify_locations(args.ca)
     config.max_data        = 1_200 * 1024 * 1024   # 1.2GB — headroom over 1GB file
     config.max_stream_data = 1_200 * 1024 * 1024
-    config.idle_timeout    = 300.0  # allow headroom for large-file processing pauses
+    config.idle_timeout    = 14400.0  # allow headroom for large-file processing pauses
 
     logger.info(f"[SERVER] Listening on 0.0.0.0:{args.port}  (QUIC, T2/T4)")
     logger.info(f"[SERVER] CSV → {csv_path}")
