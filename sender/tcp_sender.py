@@ -192,8 +192,9 @@ def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
         )
         return ack_ok
 
-    except socket.timeout:
-        log(f"[TRIAL {trial_number:03d}] TIMEOUT")
+    except socket.timeout as exc:
+        cause = "app deadline" if exc.errno is None else f"kernel errno {exc.errno}"
+        log(f"[TRIAL {trial_number:03d}] TIMEOUT ({cause})")
         return False
     except (socket.error, ssl.SSLError, ConnectionRefusedError) as exc:
         log(f"[TRIAL {trial_number:03d}] ERROR — {exc}")

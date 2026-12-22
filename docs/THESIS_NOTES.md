@@ -80,3 +80,8 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - Consequence: at 10% a trial takes minutes (T2 419 s), at 20% bursty loss nothing completed in an hour.
   A 30-trial design at these levels needs either very long runs, a different loss model (the proposal also mentions
   uniform random loss), smaller files, or non-completion reported as a result. Decision pending.
+
+## 2026-12-22: sender timeouts
+- tcp_sender.py now enforces a total per-trial deadline across send and ACK (commit de199f7). Trials run before this used a per-operation timeout.
+- The T1 bursty-10% scale-20 trial (2026-12-19 run) ended at 1114.5 s, below its 1200 s limit, logged as TIMEOUT. Likely a kernel ETIMEDOUT (tcp_retries2=15): inferred, errno was not logged.
+- The log now separates "app deadline" from "kernel errno N". App deadline path verified with one smoke trial (60 s); the kernel path has not been observed since.
