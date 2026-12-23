@@ -289,6 +289,11 @@ async def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
     config.max_data        = 1_200 * 1024 * 1024   # 1.2GB — headroom over 1GB file
     config.max_stream_data = 1_200 * 1024 * 1024
     config.idle_timeout    = 14400.0  # allow headroom for large-file processing pauses
+    import os as _qos
+    if _qos.environ.get("QLOG_DIR"):
+        from aioquic.quic.logger import QuicFileLogger
+        _qos.makedirs(_qos.environ["QLOG_DIR"], exist_ok=True)
+        config.quic_logger = QuicFileLogger(_qos.environ["QLOG_DIR"])
 
     scratch = Path(args.scratch)
     scratch.mkdir(parents=True, exist_ok=True)

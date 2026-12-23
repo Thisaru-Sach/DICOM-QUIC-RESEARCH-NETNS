@@ -195,7 +195,7 @@ STARTED=1
 as_user mkdir -p data/recv data/scratch "results/$OUT" logs
 bash "$ROOT/scripts/netem.sh" apply "$COND" || die "could not apply condition '$COND'"
 
-bash "$ROOT/scripts/nsrun.sh" receiver -- "$PY" "$ROOT/receiver/$RECV" --port "$PORT" \
+bash "$ROOT/scripts/nsrun.sh" receiver -- env QLOG_DIR="${QLOG_DIR:-}" "$PY" "$ROOT/receiver/$RECV" --port "$PORT" \
   --cert certs/receiver.crt --key certs/receiver.key --ca certs/ca.crt \
   --out-dir data/recv --csv "results/$OUT/$CSVN" --log-dir logs \
   > "logs/exp_${TS}_receiver.out" 2>&1 &
@@ -245,7 +245,7 @@ sleep 1
 { kill -0 "$PS_PID" 2>/dev/null && kill -0 "$MP_PID" 2>/dev/null; } || { cat "logs/exp_${TS}_pidstat.err" "logs/exp_${TS}_mpstat.err" 2>/dev/null; die "pidstat/mpstat failed to start"; }
 echo "[exp] monitors: pidstat pid=$PS_PID, mpstat pid=$MP_PID"
 echo "[exp] T$TIER  condition=$COND  loss_label=$LOSS_LABEL  trials=$TRIALS  sizes=[$SIZES]"
-bash "$ROOT/scripts/nsrun.sh" sender -- env LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
+bash "$ROOT/scripts/nsrun.sh" sender -- env QLOG_DIR="${QLOG_DIR:-}" LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
   SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" TRIAL_LOG="$TL_FILE" KEEP_GOING=1 DRAIN_S="$DRAIN_S" \
   bash "$ROOT/scripts/run_t${TIER}.sh" 2>&1 | tee "logs/exp_${TS}_t${TIER}_${COND}.log"
 RC=${PIPESTATUS[0]}

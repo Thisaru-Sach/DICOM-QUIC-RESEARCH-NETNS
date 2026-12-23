@@ -334,6 +334,24 @@ async def amain(args: argparse.Namespace) -> None:
     config.max_data        = 1_200 * 1024 * 1024   # 1.2GB — headroom over 1GB file
     config.max_stream_data = 1_200 * 1024 * 1024
     config.idle_timeout    = 14400.0  # allow headroom for large-file processing pauses
+    import os as _qos
+    if _qos.environ.get("QLOG_DIR"):
+        import json as _qj, threading as _qt, time as _qtm
+        from aioquic.quic.logger import QuicLogger
+        _qlg = QuicLogger()
+        config.quic_logger = _qlg
+        _qos.makedirs(_qos.environ["QLOG_DIR"], exist_ok=True)
+        _qpath = _qos.path.join(_qos.environ["QLOG_DIR"], "receiver.json")
+        def _qdump():
+            while True:
+                _qtm.sleep(10)
+                try:
+                    with open(_qpath + ".tmp", "w") as fh:
+                        _qj.dump(_qlg.to_dict(), fh)
+                    _qos.replace(_qpath + ".tmp", _qpath)
+                except Exception as exc:
+                    print("qlog dump failed:", exc)
+        _qt.Thread(target=_qdump, daemon=True).start()
 
     logger.info(f"[SERVER] Listening on 0.0.0.0:{args.port}  (QUIC, T2/T4)")
     logger.info(f"[SERVER] CSV → {csv_path}")

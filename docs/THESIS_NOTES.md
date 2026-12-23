@@ -91,3 +91,9 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - T3/T4 runs from before this fix that needed more than about 300 s are invalid as protocol results (includes bursty and uni20 pilot failures). Rerun them.
 - Fix: outer tunnel waits until closed and is closed when the sender disconnects; idle_timeout raised to 14400 s in proxy, QUIC sender and QUIC receiver (T2-T4). The ACK deadline is the effective limit.
 - Check (n=1-2, smoke): T3 uni5 2/2 (29.2, 29.7 s); T3 uni20 completed in 340.6 s. T4 not yet rechecked.
+
+## 2026-12-24: why bursty 10% T2 stalls (smoke, n=2 qlog runs)
+- qlog (QLOG_DIR, off by default): ACKs stop, sender probes once per PTO with doubling intervals until the 180 s deadline. In the two-ended run none of the sender's last 17 packets reached the receiver; netem and receiver counts agree (no socket buffer errors).
+- Standalone netem test (200k UDP packets, seed 1001): loss 10.05%, mean burst 3.04, bursts >=9/17/20: 264/13/6 (theory 258/10/3). netem behaves as configured.
+- Interpretation: Gilbert-Elliott bursts are counted in packets, not time; a burst longer than the flight leaves only probes, each waiting about twice as long. Not shown for every earlier failure.
+- Open: report as finding (completion within deadline) vs change loss model; ask supervisor. Full collection must vary and record netem seeds.
