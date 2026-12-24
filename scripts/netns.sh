@@ -50,6 +50,12 @@ up() {
     if ip -n "$NS_S" link show "$IF_S" | grep -q LOWER_UP && ip -n "$NS_R" link show "$IF_R" | grep -q LOWER_UP; then break; fi
     sleep 0.1
   done
+  # permanent neighbour entries: MACs change on every recreation, so read them now
+  local mac_s mac_r
+  mac_s=$(ip netns exec "$NS_S" cat "/sys/class/net/$IF_S/address")
+  mac_r=$(ip netns exec "$NS_R" cat "/sys/class/net/$IF_R/address")
+  step ip -n "$NS_S" neigh replace "${IP_R%/*}" lladdr "$mac_r" dev "$IF_S" nud permanent
+  step ip -n "$NS_R" neigh replace "${IP_S%/*}" lladdr "$mac_s" dev "$IF_R" nud permanent
   echo "Testbed up: $NS_S($IP_S) <-> $NS_R($IP_R), offloads disabled"
 }
 

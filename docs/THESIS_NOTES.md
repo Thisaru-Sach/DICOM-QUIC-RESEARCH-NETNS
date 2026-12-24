@@ -97,3 +97,8 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - Standalone netem test (200k UDP packets, seed 1001): loss 10.05%, mean burst 3.04, bursts >=9/17/20: 264/13/6 (theory 258/10/3). netem behaves as configured.
 - Interpretation: Gilbert-Elliott bursts are counted in packets, not time; a burst longer than the flight leaves only probes, each waiting about twice as long. Not shown for every earlier failure.
 - Open: report as finding (completion within deadline) vs change loss model; ask supervisor. Full collection must vary and record netem seeds.
+
+## 2026-12-24: collection design (50 MB, block 1)
+- drive.sh: conditions clean, uni5, uni10, loss5; 6 rounds x 5 trials = 30 per tier/config; tier order rotates by round; RS(4,4), (5,4), (6,4), (8,4), (9,6); deadline 1200 s; netem seed per condition and round, shared across tiers.
+- Only trial logs listed in results/raw/driver_done.csv count.
+- netns.sh now recreates permanent neighbour entries on every namespace setup.
