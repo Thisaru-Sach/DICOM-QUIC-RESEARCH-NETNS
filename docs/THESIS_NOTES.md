@@ -107,3 +107,9 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - uni20, 30 per config: T1 0/30 within 1200 s (25 app deadline, 5 kernel errno 110), T2 30/30, T3 30/30, RS(4,4) 29/30, RS(6,4) 30/30.
 - Total 1110 trials, 1077 completed. Holm families now span five conditions; use this run's p-values. loss5 T1 vs T3 is p=0.053 (was 0.040 with four conditions).
 - uni20 has only RS(4,4) and RS(6,4). T1 median there is ">1200 s".
+
+## 2026-12-26: 10 s blackout, clean link, 50 MB (30 per config)
+- T1, T2, T3, RS(4,4), RS(6,4): 150/150 completed. Blackout once per trial at 30% of bytes sent.
+- Resume after blackout end, median/p95 s: T1 3.14/3.22, T2 5.65/9.74, T3 1.73/9.38, RS(4,4) 2.27/9.38, RS(6,4) 5.03/9.39.
+- Kruskal-Wallis p=0.017; only T1 vs T3 significant after Holm (p=0.020, delta 0.47). T1: one SYN per trial (no reconnect).
+- Wide QUIC spread may be due to probe backoff timing: interpretation, not verified.
