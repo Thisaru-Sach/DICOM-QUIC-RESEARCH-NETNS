@@ -14,6 +14,7 @@ NS_S, IF_S = "sender", "veth-s"
 NS_R, IF_R = "receiver", "veth-r"
 BLACKOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "blackout.sh")
 NETEM = os.path.join(os.path.dirname(os.path.abspath(__file__)), "netem.sh")
+SEED_BASE = int(os.environ.get("WIN_SEED_BASE", "0"))
 WIN = {"on": False, "loss": 0.0, "burst": 3.0, "restore": "clean", "trial": 0}
 FIELDS = ["trial", "utc_trigger", "tx_at_trigger", "utc_bo_start", "utc_bo_end", "secs",
           "utc_first_tx", "resume_tx_s", "utc_first_rx", "resume_rx_s", "status", "mode", "seeds"]
@@ -36,7 +37,7 @@ def counters(ns, ifc):
 
 def bo(cmd):
     if WIN["on"]:
-        env = dict(os.environ, SEED_S=str(1001 + WIN["trial"]), SEED_R=str(2002 + WIN["trial"]))
+        env = dict(os.environ, SEED_S=str(1001 + SEED_BASE + WIN["trial"]), SEED_R=str(2002 + SEED_BASE + WIN["trial"]))
         args = (["custom", f"loss={WIN['loss']}", f"burst={WIN['burst']}"] if cmd == "start"
                 else ["apply", WIN["restore"]])
         r = subprocess.run(["bash", NETEM] + args, capture_output=True, text=True, env=env)
@@ -52,7 +53,7 @@ def fire(a, trial, tx_trig, w, logf):
     WIN["trial"] = trial
     row = {"trial": trial, "utc_trigger": utc(), "tx_at_trigger": tx_trig, "secs": a.secs,
            "mode": (f"window loss={WIN['loss']} burst={WIN['burst']} restore={WIN['restore']}" if WIN["on"] else "blackout"),
-           "seeds": (f"{1001 + trial}/{2002 + trial}" if WIN["on"] else "")}
+           "seeds": (f"{1001 + SEED_BASE + trial}/{2002 + SEED_BASE + trial}" if WIN["on"] else "")}
     try:
         bo("start")
         row["utc_bo_start"] = utc()
@@ -86,6 +87,16 @@ def fire(a, trial, tx_trig, w, logf):
           f"resume_rx={row.get('resume_rx_s', '-')}s", flush=True)
 
 
+def trial_done(path, n):
+    if not path:
+        return True
+    try:
+        with open(path) as f:
+            return sum(1 for _ in f) - 1 >= n
+    except FileNotFoundError:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser(description="Fire a path blackout once per trial at fixed progress")
     ap.add_argument("--bytes", type=int, required=True, help="file size of one trial in bytes")
@@ -100,6 +111,7 @@ def main():
     ap.add_argument("--window-loss", type=float, default=0.0, help="if set: apply this long-run loss %% (both directions) for --secs instead of a blackout")
     ap.add_argument("--window-burst", type=float, default=3.0)
     ap.add_argument("--window-restore", default="clean", help="netem.sh condition restored after the window")
+    ap.add_argument("--trial-log", default="", help="re-arm only after this log has a row for the fired trial")
     a = ap.parse_args()
     if a.window_loss:
         if not 0 < a.window_loss < 100:
@@ -132,7 +144,7 @@ def main():
                 hist.popleft()
             idle = (now - hist[0][0] >= 0.9 * a.idle_s) and (tx - hist[0][1] < a.idle_bytes)
             if state == "WAIT_IDLE":
-                if idle:
+                if idle and trial_done(a.trial_log, trial):
                     state, base = "ARMED", tx
             elif base is None or idle:
                 base = tx

@@ -113,3 +113,8 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - Resume after blackout end, median/p95 s: T1 3.14/3.22, T2 5.65/9.74, T3 1.73/9.38, RS(4,4) 2.27/9.38, RS(6,4) 5.03/9.39.
 - Kruskal-Wallis p=0.017; only T1 vs T3 significant after Holm (p=0.020, delta 0.47). T1: one SYN per trial (no reconnect).
 - Wide QUIC spread may be due to probe backoff timing: interpretation, not verified.
+
+## 2026-12-27: loss-window watcher bug
+- The watcher re-armed during QUIC backoff silence, firing several windows per trial (5 for 2 trials). Now re-arms only after the sender logs the trial. Earlier window pilots are not usable.
+- 10 s blackout data checked: 30/30 batches had exactly one blackout per trial.
+- Collection: 40% and 60% (burst 3, both directions), 10 s, clean background, 30 per config; netem seeds differ per round and level, recorded in the watcher log.

@@ -223,7 +223,7 @@ if [ "$BO_ON" = 1 ]; then DRAIN_S=$(awk -v s="$BO_SECS" 'BEGIN{printf "%d", s+10
 if [ "$BO_ON" = 1 ]; then
   BO_LOG="results/$OUT/blackout_${TS}_t${TIER}_${COND}.csv"
   WIN_ARGS=(); if [ "$WIN_LOSS" != 0 ]; then WIN_ARGS=(--window-loss "$WIN_LOSS" --window-restore "$COND"); fi
-  taskset -c 0 python3 "$ROOT/scripts/blackout_watch.py" --bytes "$BO_BYTES" --secs "$BO_SECS" --log "$BO_LOG" ${WIN_ARGS[@]+"${WIN_ARGS[@]}"} > "logs/exp_${TS}_blackout_watch.out" 2>&1 &
+  taskset -c 0 python3 "$ROOT/scripts/blackout_watch.py" --bytes "$BO_BYTES" --secs "$BO_SECS" --log "$BO_LOG" --trial-log "$TL_FILE" ${WIN_ARGS[@]+"${WIN_ARGS[@]}"} > "logs/exp_${TS}_blackout_watch.out" 2>&1 &
   WATCH_PID=$!
   sleep 1
   kill -0 "$WATCH_PID" 2>/dev/null || { cat "logs/exp_${TS}_blackout_watch.out"; die "blackout watcher failed to start"; }
