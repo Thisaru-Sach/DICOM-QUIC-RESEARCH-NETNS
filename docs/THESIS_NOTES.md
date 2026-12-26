@@ -102,3 +102,8 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - drive.sh: conditions clean, uni5, uni10, loss5; 6 rounds x 5 trials = 30 per tier/config; tier order rotates by round; RS(4,4), (5,4), (6,4), (8,4), (9,6); deadline 1200 s; netem seed per condition and round, shared across tiers.
 - Only trial logs listed in results/raw/driver_done.csv count.
 - netns.sh now recreates permanent neighbour entries on every namespace setup.
+
+## 2026-12-26: uni20 block and updated analysis (50 MB)
+- uni20, 30 per config: T1 0/30 within 1200 s (25 app deadline, 5 kernel errno 110), T2 30/30, T3 30/30, RS(4,4) 29/30, RS(6,4) 30/30.
+- Total 1110 trials, 1077 completed. Holm families now span five conditions; use this run's p-values. loss5 T1 vs T3 is p=0.053 (was 0.040 with four conditions).
+- uni20 has only RS(4,4) and RS(6,4). T1 median there is ">1200 s".

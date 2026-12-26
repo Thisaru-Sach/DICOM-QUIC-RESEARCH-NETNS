@@ -1,6 +1,6 @@
 suppressMessages({library(ARTool); library(effsize)})
 d <- read.csv("results/analysis/trials.csv")
-conds <- c("clean", "uni5", "uni10", "loss5")
+conds <- c("clean", "uni5", "uni10", "uni20", "loss5")
 pairs <- rbind(data.frame(family = "RQ1", a = c("T1", "T1", "T2"), b = c("T2", "T3", "T3")),
   data.frame(family = "RQ2", a = sprintf("T4 RS(%s)", c("5,4", "6,4", "8,4", "9,6")), b = "T4 RS(4,4)"))
 run <- function(col) {
@@ -9,6 +9,7 @@ run <- function(col) {
   cat("\n== ART-ANOVA T1-T3,", col, "==\n"); print(anova(art(y ~ config * cond, data = q)))
   r <- do.call(rbind, lapply(conds, function(k) do.call(rbind, lapply(seq_len(nrow(pairs)), function(i) {
     x <- d$y[d$cond == k & d$config == pairs$a[i]]; z <- d$y[d$cond == k & d$config == pairs$b[i]]
+    if (!length(x) || !length(z)) return(NULL)
     data.frame(family = pairs$family[i], cond = k, a = pairs$a[i], b = pairs$b[i],
       med_a_s = median(x) / 1000, med_b_s = median(z) / 1000,
       p = wilcox.test(x, z, exact = FALSE)$p.value, delta = unname(cliff.delta(x, z)$estimate)) }))))
