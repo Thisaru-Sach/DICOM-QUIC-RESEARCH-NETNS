@@ -118,3 +118,8 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - The watcher re-armed during QUIC backoff silence, firing several windows per trial (5 for 2 trials). Now re-arms only after the sender logs the trial. Earlier window pilots are not usable.
 - 10 s blackout data checked: 30/30 batches had exactly one blackout per trial.
 - Collection: 40% and 60% (burst 3, both directions), 10 s, clean background, 30 per config; netem seeds differ per round and level, recorded in the watcher log.
+
+## 2026-12-27: T1 loss-window rerun
+- In the first run, T1 trials could finish while the 10 s window was still on, so the next trial started under loss (2 s gap). Timing check: 38/60 T1 trials spanned a full window; 240/240 QUIC trials did.
+- All 60 T1 trials are rerun with a 15 s gap, as a separate block (not interleaved with the other tiers). The first-run T1 window data is not used.
+- Trials that finish before the window can act are kept and counted.
