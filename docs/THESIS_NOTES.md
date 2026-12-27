@@ -128,3 +128,50 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - 300/300 completed. T1 from the rerun (separate block), T2-T4 from the first run. Window missed 3 (40%) and 6 (60%) T1 trials; all kept.
 - Holm within level: T1 faster than all QUIC configs; RS(6,4) slower than all; T3 vs RS(4,4) not significant; T2 vs T3 significant at 40%, not at 60% (p=0.058). Offset adjustment changes no significance result.
 - Scripts: analysis/window_summary.py, analysis/window_stats.R. Both read the two window logs or their output.
+
+## 2026-12-27: consolidated points for the thesis
+
+### Architecture (important)
+- T3/T4 use a custom STORE-AND-FORWARD QUIC relay on the sender side (proxy/masque_proxy.py). It terminates QUIC and buffers each data stream until complete before forwarding; only control stream 0 is relayed incrementally.
+- It is not MASQUE CONNECT-UDP (RFC 9298), which forwards UDP datagrams as they arrive. Do not word results as MASQUE overhead.
+- Sender-to-relay is a loss-free local hop; only relay-to-receiver is impaired. T3 minus T2 is mostly buffering delay.
+- 50 MB median (latency - transfer_only), all raw runs pooled (diagnostic only): T2 about 0.25 s, T3 about 3.7-4.1 s, T4 about 3.9-7.7 s (rises with n).
+- T3 vs RS configs use the same relay. Any comparison of T3/T4 with T1/T2 includes relay buffering.
+- Decision: keep the data, describe it as above, and add a cut-through T3 comparison (clean, uni5, 50 MB, n=30, interleaved with T2 and store-and-forward T3). Cut-through is still not real MASQUE. Tell supervisor, since it affects RQ1 wording.
+
+### Main results (50 MB; block 1 + uniform 20%; 1110 trials, 1077 completed, deadline 1200 s)
+Median latency (s), order: T1, T2, T3, RS(4,4), RS(5,4), RS(6,4), RS(8,4), RS(9,6)
+- clean: 0.18, 3.66, 7.25, 7.18, 8.84, 10.76, 14.45, 11.05
+- uniform 5%: 5.94, 25.80, 29.14, 29.94, 37.16, 44.43, 59.85, 45.24
+- uniform 10%: 69.20, 62.03, 66.17, 65.41, 81.93, 97.86, 132.14, 100.21
+- uniform 20%: >1200 (0/30), 357.73, 370.25, 374.49 (29/30), not run, 563.39, not run, not run
+- bursty 5%: 105.30, 50.45, 53.31, 67.95, 68.91, 85.02, 133.57, 79.24 (28/30)
+- Bursty 5%: T2 vs T1 significant (p=0.036, delta 0.40); T3 vs T1 not (p=0.053); T2 vs T3 not.
+- Uniform 10%: T2 beat T1 and T3; T1 vs T3 no difference. Uniform 20%: T2 vs T3 p=0.053.
+- RS(4,4) (no parity) had the best goodput among RS configs; under bursty 5% RS(5,4) did not differ significantly from it. All fragments share one QUIC connection (limitation).
+- T1 uniform 20% failures: 25 application deadline, 5 kernel errno 110.
+
+### 10 s blackout (30 each, 150/150 completed, one blackout per trial verified)
+- Resume after blackout end, median/P95 (s): T1 3.14/3.22, T2 5.65/9.74, T3 1.73/9.38, RS(4,4) 2.27/9.38, RS(6,4) 5.03/9.39.
+- Kruskal-Wallis p=0.017; only T1 vs T3 significant after Holm (p=0.020, delta 0.47). No TCP reconnect (30 SYNs for 30 trials).
+- QUIC spread attributed to probe backoff: interpretation, not verified.
+
+### 10 s loss window (trigger at 30% of bytes, scaled by n/k for RS; loss 40% and 60%)
+- Median/P95 (s) at 40%: T1 13.26/27.05, T2 17.16/22.42, T3 21.92/25.41, RS(4,4) 21.30/26.45, RS(6,4) 25.80/30.17.
+- Median/P95 (s) at 60%: T1 13.25/28.60, T2 19.73/22.70, T3 20.01/26.23, RS(4,4) 23.00/27.30, RS(6,4) 27.09/31.49.
+- T1 faster than all QUIC configs (delta -0.76 to -0.90). T2 faster than T3 at 40%, not significant at 60% (p=0.058). T3 vs RS(4,4) not significant (not proof of equivalence). RS(6,4) slower than all.
+- T1 window missed 3 (40%) and 6 (60%) trials: at 50 MB TCP can finish before the interruption takes effect. Kept in the analysis. Derived from the deltas: T1 vs T2 without them is still about -0.76 (40%) and -0.71 (60%).
+- T1 is a separate rerun block with a 15 s gap (first run contaminated: trials started inside the previous window).
+
+### Large files (smoke, uniform 5%, n=1, NOT thesis data)
+- Actual sizes: small 52,429,588 B (50 MiB), medium 262,144,788 B (250 MiB), large 1,073,742,612 B (1 GiB).
+- Latency (s), T1, T2, T3, RS(4,4), RS(6,4): medium 30.6, 139.7, 165.1, 172.1, 250.0; large 139.3, 585.3, 685.8, 714.4, 1005.8.
+- prepare.R and stats.R do not separate by size, and the 208.7 ms offset is for 50 MB only: fix before any large-file analysis.
+
+### Method and deviations
+- latency = sender start to all required bytes received. QUIC includes sender read + SHA-256 (208.7 ms at 50 MB) and RS encode; TCP excludes read/hash; RS decode and receiver hash not counted. The offset adjustment changed no significance result.
+- Netem seed differs per condition and round, shared across tiers (the T1 window rerun reused its seeds).
+- Invalidated by harness bugs, then fixed: 300 s cap on QUIC paths; loss-window watcher firing several times per trial.
+- Bursty Gilbert-Elliott bursts are counted in packets; long bursts plus QUIC probe backoff can stall a transfer.
+- Not run: bursty 10% and 20% (pilot: little or no completion), some RS configs at uniform 20%.
+- aioquic 1.3.0 is patched (ACK frame capacity and ranges).
