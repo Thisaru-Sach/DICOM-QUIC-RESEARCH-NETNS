@@ -246,7 +246,7 @@ sleep 1
 echo "[exp] monitors: pidstat pid=$PS_PID, mpstat pid=$MP_PID"
 echo "[exp] T$TIER  condition=$COND  loss_label=$LOSS_LABEL  trials=$TRIALS  sizes=[$SIZES]"
 bash "$ROOT/scripts/nsrun.sh" sender -- env QLOG_DIR="${QLOG_DIR:-}" LOSS="$LOSS_LABEL" TRIALS="$TRIALS" DELAY="$DELAY" TIMEOUT_SCALE="$SCALE" \
-  SIZES="$SIZES" PROXY_CPU="$CPU_P" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" TRIAL_LOG="$TL_FILE" KEEP_GOING=1 DRAIN_S="$DRAIN_S" \
+  SIZES="$SIZES" PROXY_CPU="$CPU_P" PROXY_CUT_THROUGH="${PROXY_CUT_THROUGH:-0}" SENDER_CA=certs/ca.crt RS_CONFIGS="$RSCFG" TRIAL_LOG="$TL_FILE" KEEP_GOING=1 DRAIN_S="$DRAIN_S" \
   bash "$ROOT/scripts/run_t${TIER}.sh" 2>&1 | tee "logs/exp_${TS}_t${TIER}_${COND}.log"
 RC=${PIPESTATUS[0]}
 exit "$RC"

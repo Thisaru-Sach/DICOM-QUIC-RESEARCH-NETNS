@@ -30,6 +30,7 @@ import argparse
 import asyncio
 import datetime
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -39,6 +40,8 @@ from aioquic.quic.configuration import QuicConfiguration
 from aioquic.quic.events import QuicEvent, StreamDataReceived, ConnectionTerminated
 
 logger = logging.getLogger("masque_proxy")
+# Off by default: data streams are buffered until complete (store-and-forward).
+CUT_THROUGH = os.environ.get("PROXY_CUT_THROUGH") == "1"
 
 
 # ── Logging ───────────────────────────────────────────────────────────────────
@@ -117,7 +120,7 @@ class InnerTunnelProtocol(QuicConnectionProtocol):
                 self._enqueue(sid, data, end_stream=True)
             # For stream 0, also forward partial data as it arrives
             # so receiver gets metadata before fragment streams arrive
-            elif sid == 0:
+            elif sid == 0 or CUT_THROUGH:
                 data = bytes(self._stream_bufs[sid])
                 self._stream_bufs[sid] = bytearray()
                 self._enqueue(sid, data, end_stream=False)
@@ -142,7 +145,8 @@ class InnerTunnelProtocol(QuicConnectionProtocol):
             try:
                 self._outer._quic.send_stream_data(sid, data, end_stream=end)
                 self._outer.transmit()
-                logger.info(f"[OUTER→] stream={sid}  {len(data)}B  end={end}")
+                if end or sid == 0 or not CUT_THROUGH:  # no per-chunk logging
+                    logger.info(f"[OUTER→] stream={sid}  {len(data)}B  end={end}")
             except Exception as exc:
                 logger.warning(f"[WARN] Forward failed stream={sid}: {exc}")
         self._pending.clear()
@@ -202,6 +206,7 @@ async def amain(args: argparse.Namespace) -> None:
     logger.info(f"[PROXY] Inner listener  → 0.0.0.0:{args.listen_port}")
     logger.info(f"[PROXY] Outer target    → {args.remote_host}:{args.remote_port}")
     logger.info(f"[PROXY] ALPN            → dicom-quic")
+    logger.info(f"[PROXY] Forwarding      → {'cut-through' if CUT_THROUGH else 'store-and-forward'}")
     logger.info(f"[PROXY] Ctrl+C to stop")
 
     await serve(
