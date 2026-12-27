@@ -123,3 +123,8 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 - In the first run, T1 trials could finish while the 10 s window was still on, so the next trial started under loss (2 s gap). Timing check: 38/60 T1 trials spanned a full window; 240/240 QUIC trials did.
 - All 60 T1 trials are rerun with a 15 s gap, as a separate block (not interleaved with the other tiers). The first-run T1 window data is not used.
 - Trials that finish before the window can act are kept and counted.
+
+## 2026-12-27: loss-window analysis (10 s, 40%/60% loss, trigger at 30%, 50 MB, n=30)
+- 300/300 completed. T1 from the rerun (separate block), T2-T4 from the first run. Window missed 3 (40%) and 6 (60%) T1 trials; all kept.
+- Holm within level: T1 faster than all QUIC configs; RS(6,4) slower than all; T3 vs RS(4,4) not significant; T2 vs T3 significant at 40%, not at 60% (p=0.058). Offset adjustment changes no significance result.
+- Scripts: analysis/window_summary.py, analysis/window_stats.R. Both read the two window logs or their output.
