@@ -184,3 +184,8 @@ Median latency (s), order: T1, T2, T3, RS(4,4), RS(5,4), RS(6,4), RS(8,4), RS(9,
 - Clean QUIC is partly CPU-limited (T2 receiver at full core in 48% of busy samples): limitation.
 - T2 and T3-SF medians are about 10% above block 1: compare variants within this run only.
 - Cut-through rows are stored as tier 3 in quic_results.csv; the mode is in ~/cutthrough_raw.log.
+
+## 2026-12-28: large-file plan
+- 250 MiB (medium) with a 50 MiB control in the same session; uni5 and uni10; T1, T2, T3 (store-and-forward), RS(4,4), RS(6,4); n=30 as 6 rounds of 5 with rotating config order and shared netem seeds.
+- Deadlines: 1200 s (50 MiB), 3600 s (250 MiB). 1 GiB is reported only as single-trial feasibility timings.
+- Compare sizes by goodput, and only within this session.
