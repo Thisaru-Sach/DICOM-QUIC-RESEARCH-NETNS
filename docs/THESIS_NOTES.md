@@ -134,7 +134,7 @@ ec5b9d2 failure-tolerant runs + sender trial log + pilot_window.sh
 ### Architecture (important)
 - T3/T4 use a custom STORE-AND-FORWARD QUIC relay on the sender side (proxy/masque_proxy.py). It terminates QUIC and buffers each data stream until complete before forwarding; only control stream 0 is relayed incrementally.
 - It is not MASQUE CONNECT-UDP (RFC 9298), which forwards UDP datagrams as they arrive. Do not word results as MASQUE overhead.
-- Sender-to-relay is a loss-free local hop; only relay-to-receiver is impaired. T3 minus T2 is mostly buffering delay.
+- Sender-to-relay is a loss-free local hop; only relay-to-receiver is impaired. T3 minus T2 includes buffering delay AND relay processing cost (see cut-through results).
 - 50 MB median (latency - transfer_only), all raw runs pooled (diagnostic only): T2 about 0.25 s, T3 about 3.7-4.1 s, T4 about 3.9-7.7 s (rises with n).
 - T3 vs RS configs use the same relay. Any comparison of T3/T4 with T1/T2 includes relay buffering.
 - Decision: keep the data, describe it as above, and add a cut-through T3 comparison (clean, uni5, 50 MB, n=30, interleaved with T2 and store-and-forward T3). Cut-through is still not real MASQUE. Tell supervisor, since it affects RQ1 wording.
@@ -175,3 +175,12 @@ Median latency (s), order: T1, T2, T3, RS(4,4), RS(5,4), RS(6,4), RS(8,4), RS(9,
 - Bursty Gilbert-Elliott bursts are counted in packets; long bursts plus QUIC probe backoff can stall a transfer.
 - Not run: bursty 10% and 20% (pilot: little or no completion), some RS configs at uniform 20%.
 - aioquic 1.3.0 is patched (ACK frame capacity and ranges).
+
+## 2026-12-28: cut-through comparison (50 MiB, n=30, interleaved, 180/180 completed)
+- Median s (T2, T3 store-and-forward, T3 cut-through): clean 4.13, 7.99, 10.72; uni5 28.56, 32.41, 29.65.
+- All pairs differ after Holm in both conditions (clean p=9.1e-11; uni5 p<=1.5e-06). CT vs SF delta: clean +0.99, uni5 -0.98.
+- Median latency - transfer_only: T2 0.25, T3-SF 4.09, T3-CT 0.26 s.
+- Proxy CPU s/trial, clean: CT 10.1, SF 6.1; full-core share of busy samples 53% vs 25%. Consistent with a proxy CPU bottleneck, not proof.
+- Clean QUIC is partly CPU-limited (T2 receiver at full core in 48% of busy samples): limitation.
+- T2 and T3-SF medians are about 10% above block 1: compare variants within this run only.
+- Cut-through rows are stored as tier 3 in quic_results.csv; the mode is in ~/cutthrough_raw.log.
