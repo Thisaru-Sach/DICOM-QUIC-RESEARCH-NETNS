@@ -189,3 +189,15 @@ Median latency (s), order: T1, T2, T3, RS(4,4), RS(5,4), RS(6,4), RS(8,4), RS(9,
 - 250 MiB (medium) with a 50 MiB control in the same session; uni5 and uni10; T1, T2, T3 (store-and-forward), RS(4,4), RS(6,4); n=30 as 6 rounds of 5 with rotating config order and shared netem seeds.
 - Deadlines: 1200 s (50 MiB), 3600 s (250 MiB). 1 GiB is reported only as single-trial feasibility timings.
 - Compare sizes by goodput, and only within this session.
+
+## 2026-12-29: large-file results (250 MiB + 50 MiB control, 600/600 completed, n=30)
+- Median s (T1, T2, T3, RS(4,4), RS(6,4)):
+  50 MiB uni5: 5.07, 24.61, 28.44, 28.64, 42.77
+  250 MiB uni5: 31.04, 122.58, 139.92, 142.35, 215.66
+  50 MiB uni10: 71.05, 60.47, 64.54, 62.76, 94.42
+  250 MiB uni10: 366.24, 298.79, 322.07, 317.13, 478.93
+- Holm within size and loss: uni5 T1 faster than all QUIC, T2 faster than T3 and RS(4,4); uni10 T2 fastest, T1 slower than T2/T3/RS(4,4), faster than RS(6,4). RS(6,4) slowest QUIC config everywhere.
+- T3 vs RS(4,4) significant only at 250 MiB uni5 (T3 faster).
+- Goodput 50 vs 250 MiB: only T1 uni5 differs (82.76 vs 67.56 Mbit/s, p=0.046). Non-significance is not equivalence.
+- Block 1 found no T1 vs T3 difference at uni10; this session finds T3 faster. Do not pool sessions.
+- latency includes sender read+hash for QUIC; its size at 250 MiB was not measured.
