@@ -1,0 +1,17 @@
+library(ARTool)
+d <- read.csv("results/analysis/large_trials.csv")
+print(table(d$config, d$cond, d$size))
+for (v in c("config","cond","size")) d[[v]] <- factor(d[[v]])
+n <- table(d$config, d$cond, d$size)
+stopifnot(nrow(d)==600, identical(as.integer(dim(n)), c(5L,2L,2L)), all(n==30),
+          all(d$completed %in% c(TRUE,"True",1)), !anyNA(d$latency_ms))
+d$z <- qnorm((rank(d$latency_ms) - 3/8) / (nrow(d) + 1/4))
+cat("\n===== INT + factorial ANOVA (primary) =====\n")
+a <- anova(lm(z ~ config*cond*size, data=d))
+a$eta_p <- a$`Sum Sq` / (a$`Sum Sq` + a["Residuals","Sum Sq"])
+a["Residuals","eta_p"] <- NA
+print(a)
+cat("\n===== ART ANOVA (beside it) =====\n")
+b <- anova(art(latency_ms ~ config*cond*size, data=d))
+b$eta_p <- b$`Sum Sq` / (b$`Sum Sq` + b$`Sum Sq.res`)
+print(b)
