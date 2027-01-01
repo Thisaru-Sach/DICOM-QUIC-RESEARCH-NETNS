@@ -43,7 +43,7 @@ while [ $# -gt 0 ]; do
 done
 [[ "$TRIALS" =~ ^[0-9]+$ ]] && [ "$TRIALS" -ge 1 ] || die "--trials must be a positive integer"
 [[ "$DELAY" =~ ^[0-9]+([.][0-9]+)?$ ]] || die "--delay must be a number of seconds"
-[ "$OUT" = smoke ] || [ "$OUT" = raw ] || die "--out must be smoke or raw"
+[ "$OUT" = smoke ] || [ "$OUT" = raw ] || [ "$OUT" = cc ] || die "--out must be smoke, raw or cc"
 [[ "$SCALE" =~ ^[1-9][0-9]*$ ]] || die "--timeout-scale must be a positive integer"
 for s in $SIZES; do case "$s" in small|medium|large) ;; *) die "bad size class: $s";; esac; done
 [ -n "$SIZES" ] || die "--sizes is empty"
