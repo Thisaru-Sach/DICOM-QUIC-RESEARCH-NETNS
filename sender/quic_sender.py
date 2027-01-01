@@ -283,6 +283,9 @@ class DicomSenderProtocol(QuicConnectionProtocol):
 
 async def run_trial(args: argparse.Namespace, trial_number: int) -> bool:
     config = QuicConfiguration(is_client=True, alpn_protocols=["dicom-quic"])
+    import os as _ccos, sys as _ccsys
+    config.congestion_control_algorithm = _ccos.environ.get("QUIC_CC", "reno")
+    print(f"[cc] {config.congestion_control_algorithm}", file=_ccsys.stderr)
     config.load_cert_chain(args.cert, args.key)
     config.load_verify_locations(args.ca)
     config.verify_mode = True
